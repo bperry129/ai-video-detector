@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Video Detector (ReStraV)</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f7;
+            color: #333;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #1a1a1a;
+            margin-bottom: 30px;
+        }
+        .input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        input[type="text"] {
+            flex: 1;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 16px;
+        }
+        button {
+            padding: 12px 24px;
+            background-color: #007aff;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: wait;
+        }
+        #result {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #eee;
+            display: none;
+        }
+        .status-card {
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .status-ai {
+            background-color: #fff0f0;
+            border: 1px solid #ffcdd2;
+            color: #c62828;
+        }
+        .status-real {
+            background-color: #f0fff4;
+            border: 1px solid #c8e6c9;
+            color: #2e7d32;
+        }
+        .meta-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 10px;
+        }
+        .prob-meter {
+            height: 8px;
+            background: #eee;
+            border-radius: 4px;
+            margin: 15px 0;
+            overflow: hidden;
+        }
+        .prob-fill {
+            height: 100%;
+            transition: width 0.5s ease;
+        }
+        .explanation {
+            margin-top: 15px;
+            font-size: 15px;
+            line-height: 1.5;
+        }
+        .tech-details {
+            margin-top: 10px;
+            font-size: 13px;
+            color: #777;
+            background: #fafafa;
+            padding: 10px;
+            border-radius: 6px;
+        }
+        .chart-container {
+            display: flex;
+            align-items: flex-end;
+            height: 60px;
+            gap: 2px;
+            margin-top: 15px;
+            padding: 5px;
+            background: #f0f0f0;
+            border-radius: 4px;
+        }
+        .chart-bar {
+            flex: 1;
+            background: #bbb;
+            transition: height 0.3s;
+        }
+        .chart-bar.high {
+            background: #ef5350;
+        }
+        .footer {
+            text-align: center;
+            margin-top: 40px;
+            font-size: 13px;
+            color: #888;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>AI Video Detector</h1>
+        
+        <div class="input-group">
+            <input type="text" id="videoUrl" placeholder="Paste video URL here (TikTok, YouTube Shorts, etc.)">
+            <button onclick="analyzeVideo()" id="analyzeBtn">Analyze</button>
+        </div>
+
+        <div id="loading" style="display: none; text-align: center; color: #666;">
+            Analyzing video geometry... this may take a minute...
+        </div>
+
+        <div id="result">
+            <div id="statusCard" class="status-card">
+                <h2 id="verdict" style="margin-top: 0;"></h2>
+                
+                <div class="meta-row">
+                    <span id="platform"></span>
+                    <span id="probText"></span>
+                </div>
+                
+                <div class="prob-meter">
+                    <div id="probFill" class="prob-fill"></div>
+                </div>
+
+                <h3 id="videoTitle" style="font-size: 18px; margin: 15px 0;"></h3>
+
+                <div class="explanation">
+                    <strong>Assessment:</strong>
+                    <p id="laymanExp"></p>
+                </div>
+
+                <div id="frameChart" class="chart-container" style="display:none;">
+                    <!-- Bars injected here -->
+                </div>
+                <div style="text-align: center; font-size: 11px; color: #999; margin-bottom: 10px;">Frame-by-Frame Curvature (Spikes = Potential AI Artifacts)</div>
+
+                <details>
+                    <summary style="cursor: pointer; color: #555; font-size: 13px;">Technical Analysis & Details</summary>
+                    <div class="tech-details" id="techExp"></div>
+                </details>
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">
+        This is experimental; labels may improve over time based on ReStraV geometry analysis.
+    </div>
+
+    <script>
+        async function analyzeVideo() {
+            const url = document.getElementById('videoUrl').value.trim();
+            if (!url) return;
+
+            const btn = document.getElementById('analyzeBtn');
+            const loading = document.getElementById('loading');
+            const resultDiv = document.getElementById('result');
+            
+            // Reset UI
+            btn.disabled = true;
+            loading.style.display = 'block';
+            resultDiv.style.display = 'none';
+
+            try {
+                const response = await fetch('http://localhost:8000/analyze', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ video_url: url })
+                });
+
+                const data = await response.json();
+
+                if (data.status === 'success') {
+                    const isAi = data.label === 'likely_ai';
+                    const probPercent = (data.prob_ai * 100).toFixed(1);
+                    
+                    // Update Status Card
+                    const card = document.getElementById('statusCard');
+                    card.className = 'status-card ' + (isAi ? 'status-ai' : 'status-real');
+                    
+                    document.getElementById('verdict').textContent = isAi ? 'Likely AI Generated' : 'Likely Real Video';
+                    document.getElementById('platform').textContent = (data.platform || 'Unknown').toUpperCase();
+                    document.getElementById('probText').textContent = `${probPercent}% AI Confidence`;
+                    
+                    const fill = document.getElementById('probFill');
+                    fill.style.width = `${probPercent}%`;
+                    fill.style.backgroundColor = isAi ? '#ef5350' : '#66bb6a';
+
+                    document.getElementById('videoTitle').textContent = data.title || 'No Title';
+                    document.getElementById('laymanExp').textContent = data.explanation_layman;
+                    document.getElementById('techExp').textContent = data.explanation_technical;
+
+                    // Render Chart
+                    const chart = document.getElementById('frameChart');
+                    chart.innerHTML = '';
+                    if (data.metadata && data.metadata.stats && data.metadata.stats.frame_curvatures) {
+                        const perFrame = data.metadata.stats.frame_curvatures;
+                        const maxVal = Math.max(...perFrame, 180); // 180 deg max usually
+                        
+                        perFrame.forEach(val => {
+                            const div = document.createElement('div');
+                            div.className = 'chart-bar ' + (val > 120 ? 'high' : ''); // Highlight extreme curvature
+                            const height = Math.max((val / maxVal) * 100, 5);
+                            div.style.height = `${height}%`;
+                            div.title = `Curvature: ${val.toFixed(1)}°`;
+                            chart.appendChild(div);
+                        });
+                        chart.style.display = 'flex';
+                    } else {
+                        chart.style.display = 'none';
+                    }
+
+                    resultDiv.style.display = 'block';
+                } else {
+                    alert('Error: ' + (data.message || 'Unknown error occurred'));
+                }
+
+            } catch (err) {
+                alert('Network Error: ' + err.message);
+            } finally {
+                btn.disabled = false;
+                loading.style.display = 'none';
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+{
+    "model": "detector_mlp_v005.joblib",
+    "scaler": "scaler_v005.joblib",
+    "updated_at": "2025-11-18T19:52:09"
+}

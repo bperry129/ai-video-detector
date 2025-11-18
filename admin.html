@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Video Detector - Admin</title>
+    <style>
+        body { font-family: sans-serif; padding: 20px; background: #f5f5f7; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #eee; }
+        th { background: #fafafa; }
+        .btn { padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; margin-right: 4px; }
+        .btn-real { background: #e8f5e9; color: #2e7d32; }
+        .btn-ai { background: #ffebee; color: #c62828; }
+        .btn-mixed { background: #fff8e1; color: #f57f17; }
+        .btn:hover { opacity: 0.8; }
+        .btn-retrain { background: #2196f3; color: white; font-size: 14px; padding: 10px 20px; }
+        .active { border: 2px solid #000; font-weight: bold; }
+        .console { background: #222; color: #0f0; padding: 10px; border-radius: 4px; margin-top: 20px; min-height: 100px; white-space: pre-wrap; font-family: monospace; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h1>Admin Dashboard</h1>
+            <button onclick="triggerRetrain()" class="btn btn-retrain">Force Retrain Model</button>
+        </div>
+
+        <h2>Unlabeled Samples</h2>
+        <table id="unlabeledTable">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Title</th>
+                    <th>Platform</th>
+                    <th>Prediction</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+
+        <h2 style="margin-top: 40px;">Labeled History</h2>
+        <table id="labeledTable" style="opacity: 0.8;">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Title</th>
+                    <th>Prediction</th>
+                    <th>Ground Truth</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+
+        <div class="console" id="console">System Logs...</div>
+    </div>
+
+    <script>
+        async function loadHistory() {
+            const res = await fetch('/admin/history');
+            const data = await res.json();
+            renderUnlabeled(data.unlabeled);
+            renderLabeled(data.labeled);
+        }
+
+        function renderUnlabeled(items) {
+            const tbody = document.querySelector(`#unlabeledTable tbody`);
+            tbody.innerHTML = '';
+            if (items.length === 0) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#888;">No new videos to label</td></tr>';
+
+            items.forEach(item => {
+                const tr = document.createElement('tr');
+                const prob = (item.prediction_prob_ai * 100).toFixed(1);
+                
+                tr.innerHTML = `
+                    <td>${item.id}</td>
+                    <td style="max-width: 300px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;" title="${item.title}">
+                        <a href="${item.url}" target="_blank">${item.title || 'No Title'}</a>
+                    </td>
+                    <td>${item.platform}</td>
+                    <td>${item.prediction_label} (${prob}%)</td>
+                    <td>
+                        <button class="btn btn-real" onclick="label(${item.id}, 'real', this)">Real</button>
+                        <button class="btn btn-ai" onclick="label(${item.id}, 'ai', this)">AI</button>
+                        <button class="btn btn-mixed" onclick="label(${item.id}, 'mixed', this)">Mixed</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function renderLabeled(items) {
+            const tbody = document.querySelector(`#labeledTable tbody`);
+            tbody.innerHTML = '';
+            // Sort by updated_at desc
+            items.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+
+            items.forEach(item => {
+                const tr = document.createElement('tr');
+                const prob = (item.prediction_prob_ai * 100).toFixed(1);
+                
+                let gtLabel = 'Unknown';
+                let gtClass = '';
+                
+                if (item.ground_truth_label === 0) {
+                    gtLabel = 'Real';
+                    gtClass = 'btn-real';
+                } else if (item.ground_truth_label === 1) {
+                    gtLabel = 'AI';
+                    gtClass = 'btn-ai';
+                } else if (item.ground_truth_label === 2) {
+                    gtLabel = 'Mixed';
+                    gtClass = 'btn-mixed';
+                }
+
+                tr.innerHTML = `
+                    <td>${item.id}</td>
+                    <td style="max-width: 300px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;" title="${item.title}">
+                        <a href="${item.url}" target="_blank">${item.title || 'No Title'}</a>
+                    </td>
+                    <td>${item.prediction_label} (${prob}%)</td>
+                    <td><span class="btn ${gtClass}" style="cursor:default;">${gtLabel}</span></td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        async function label(id, value, btnElement) {
+            // Visual feedback immediately
+            const row = btnElement.closest('tr');
+            row.style.opacity = '0.5';
+            btnElement.textContent = 'Saving...';
+
+            let actualValue = value;
+            if (value === 'mixed') actualValue = 'ai'; // Map mixed to AI for binary training
+
+            const res = await fetch('/feedback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ analysis_id: id, ground_truth: actualValue })
+            });
+            
+            if (res.ok) {
+                loadHistory(); // Refresh tables
+            } else {
+                alert('Failed to label');
+                row.style.opacity = '1';
+                btnElement.textContent = value; // Reset
+            }
+        }
+
+        async function triggerRetrain() {
+            const consoleDiv = document.getElementById('console');
+            consoleDiv.textContent = 'Starting training... please wait...';
+            
+            try {
+                const res = await fetch('/admin/retrain', { method: 'POST' });
+                const data = await res.json();
+                consoleDiv.textContent = data.output || data.message;
+            } catch (e) {
+                consoleDiv.textContent = 'Error: ' + e.message;
+            }
+        }
+
+        loadHistory();
+    </script>
+</body>
+</html>
